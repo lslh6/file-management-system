@@ -2,6 +2,7 @@ package com.example.uploadingfiles;
 
 import java.util.stream.Collectors;
 
+import com.example.uploadingfiles.storage.StorageFileAlreadyExistsException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
@@ -71,4 +72,13 @@ public class FileUploadController {
     return ResponseEntity.notFound().build();
   }
 
+  @ExceptionHandler(StorageFileAlreadyExistsException.class)
+  public String handleStorageFileAlreadyExists(
+          RedirectAttributes redirectAttributes) {
+
+    redirectAttributes.addFlashAttribute(
+            "message", "文件已存在，请重命名后再上传。");
+
+    return "redirect:/";
+  }
 }
