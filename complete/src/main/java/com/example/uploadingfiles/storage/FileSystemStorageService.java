@@ -6,15 +6,16 @@ import java.net.MalformedURLException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
 import java.util.stream.Stream;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.util.FileSystemUtils;
 import org.springframework.util.StringUtils;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.multipart.MultipartFile;
 
 @Service
@@ -46,9 +47,13 @@ public class FileSystemStorageService implements StorageService {
         throw new StorageException(
             "Cannot store file outside current directory.");
       }
+      if (Files.exists(destinationFile)) {
+        throw new StorageFileAlreadyExistsException("File already exists.");
+      }
+
+
       try (InputStream inputStream = file.getInputStream()) {
-        Files.copy(inputStream, destinationFile,
-          StandardCopyOption.REPLACE_EXISTING);
+        Files.copy(inputStream, destinationFile);
       }
     }
     catch (IOException e) {
