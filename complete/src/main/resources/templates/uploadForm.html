@@ -1,12 +1,10 @@
 <html xmlns:th="https://www.thymeleaf.org">
 <body>
 
-	<div th:if="${message}">
-		<h2 th:text="${message}"/>
-	</div>
+	<h2 id="message" role="status" th:text="${message}" th:hidden="${message == null}"></h2>
 
 	<div>
-		<form method="POST" enctype="multipart/form-data" action="/">
+		<form method="POST" enctype="multipart/form-data" action="/" onsubmit="uploadFile(event)">
 			<table>
 				<tr><td>File to upload:</td><td><input type="file" name="file" /></td></tr>
 				<tr><td></td><td><input type="submit" value="Upload" /></td></tr>
@@ -17,10 +15,57 @@
 	<div>
 		<ul>
 			<li th:each="file : ${files}">
-				<a th:href="${file}" th:text="${file}" />
+				<a th:href="${file}" th:text="${file}"></a>
+				<button type="button" onclick="deleteFile(this)">删除</button>
 			</li>
 		</ul>
 	</div>
 
+	<script>
+		function uploadFile(event) {
+			event.preventDefault();
+			const form = event.currentTarget;
+			const button = form.querySelector('input[type="submit"]');
+			sendRequest(button, form.action, { method: 'POST', body: new FormData(form) });
+		}
+
+		function deleteFile(button) {
+			const link = button.closest('li').querySelector('a');
+			const filename = decodeURIComponent(new URL(link.href).pathname.split('/').pop());
+			if (!confirm('确定删除“' + filename + '”吗？')) return;
+
+			const params = new URLSearchParams({ filename });
+			sendRequest(button, '/delete?' + params, { method: 'DELETE' }, link);
+		}
+
+		async function sendRequest(button, url, options, downloadLink) {
+			const message = document.getElementById('message');
+			button.disabled = true;
+			try {
+				// 由浏览器重新打开首页，避免自动跟随跳转提前消耗一次性提示。
+				const response = await fetch(url, { ...options, redirect: 'manual' });
+				if (response.type === 'opaqueredirect' || response.ok) {
+					window.location.replace('/');
+					return;
+				}
+				if (downloadLink) {
+					// 其他页面可能已删除该文件，先确认旧链接是否仍然有效。
+					const check = await fetch(downloadLink.href, { method: 'HEAD', cache: 'no-store' });
+					if (check.status === 404) {
+						button.closest('li').remove();
+						message.textContent = '文件不存在或已被删除';
+					} else {
+						message.textContent = '删除失败，请刷新后重试。';
+					}
+				} else {
+					message.textContent = '上传失败，请检查文件后重试。';
+				}
+			} catch {
+				message.textContent = '网络异常，请刷新列表确认文件状态。';
+			}
+			message.hidden = false;
+			button.disabled = false;
+		}
+	</script>
 </body>
 </html>
