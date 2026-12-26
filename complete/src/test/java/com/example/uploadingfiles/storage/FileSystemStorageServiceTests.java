@@ -85,7 +85,7 @@ public class FileSystemStorageServiceTests {
   @EnabledOnOs({OS.LINUX})
   public void saveAbsolutePathInFilenamePermitted() {
     //Unix file systems (e.g. ext4) allows backslash '\' in file names.
-    String fileName="\\etc\\passwd";
+    String fileName = "\\etc\\passwd.txt";
     service.store(new MockMultipartFile(fileName, fileName,
         MediaType.TEXT_PLAIN_VALUE, "Hello, World".getBytes()));
     assertTrue(Files.exists(

@@ -6,6 +6,9 @@ import java.net.MalformedURLException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import java.util.stream.Stream;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -50,11 +53,29 @@ public class FileSystemStorageService implements StorageService {
       if (Files.exists(destinationFile)) {
         throw new StorageFileAlreadyExistsException("File already exists.");
       }
-
-
-      try (InputStream inputStream = file.getInputStream()) {
-        Files.copy(inputStream, destinationFile);
+      String filename = file.getOriginalFilename();
+      String extension = StringUtils.getFilenameExtension(filename);
+      if (extension != null) {
+        extension = extension.toLowerCase(Locale.ROOT);
       }
+      List<String> formats = new ArrayList<>();
+
+      formats.add("png");
+      formats.add("jpeg");
+      formats.add("jpg");
+      formats.add("pdf");
+      formats.add("txt");
+
+      if (formats.contains(extension)) {
+        try (InputStream inputStream = file.getInputStream()) {
+          Files.copy(inputStream, destinationFile);
+        }
+
+      } else {
+        throw new StorageFileProhibitUploadException("File prohibit uploading.");
+
+      }
+
     }
     catch (IOException e) {
       throw new StorageException("Failed to store file.", e);

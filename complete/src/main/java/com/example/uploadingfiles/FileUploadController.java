@@ -3,6 +3,7 @@ package com.example.uploadingfiles;
 import java.util.stream.Collectors;
 
 import com.example.uploadingfiles.storage.StorageFileAlreadyExistsException;
+import com.example.uploadingfiles.storage.StorageFileProhibitUploadException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
@@ -78,6 +79,16 @@ public class FileUploadController {
 
     redirectAttributes.addFlashAttribute(
             "message", "文件已存在，请重命名后再上传。");
+
+    return "redirect:/";
+  }
+
+  @ExceptionHandler(StorageFileProhibitUploadException.class)
+  public String handleStorageFileProhibitUpload(
+          RedirectAttributes redirectAttributes) {
+
+    redirectAttributes.addFlashAttribute(
+            "message", "不支持该文件类型，请重新选择文件。");
 
     return "redirect:/";
   }
