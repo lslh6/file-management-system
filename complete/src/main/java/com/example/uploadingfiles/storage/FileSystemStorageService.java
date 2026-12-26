@@ -3,9 +3,7 @@ package com.example.uploadingfiles.storage;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.MalformedURLException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
+import java.nio.file.*;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -124,6 +122,33 @@ public class FileSystemStorageService implements StorageService {
   @Override
   public void deleteAll() {
     FileSystemUtils.deleteRecursively(rootLocation.toFile());
+  }
+
+  @Override
+  public void delete(String filename) {
+      try {
+        Path destinationFile = this.rootLocation.resolve(
+                        filename)
+                .normalize().toAbsolutePath();
+        if (!destinationFile.getParent().equals(this.rootLocation.toAbsolutePath())) {
+          // This is a security check
+          throw new StorageException(
+                  "Cannot store file outside current directory.");
+        }
+        boolean result = Files.isRegularFile(
+        destinationFile, LinkOption.NOFOLLOW_LINKS);
+        if (!result) {
+          // 抛出异常，拒绝删除
+          throw new StorageFileCanNotDeleteRegularException("文件删除失败");
+        }
+          Files.delete(destinationFile);   // path 必须是 Path 类型
+      } catch (NoSuchFileException e) {
+        throw new StorageFileDeletionFailedException("文件删除失败");
+      }
+      catch (IOException e) {
+        // 其他 IO 错误走这里
+        throw new StorageException("Failed to delete file.", e);
+      }
   }
 
   @Override
