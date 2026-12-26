@@ -11,6 +11,15 @@
 			</table>
 		</form>
 	</div>
+	<div>
+		<form th:action="@{/select}" method="get">
+			<input type="text" name="filename" placeholder="输入文件名关键词" />
+			<button type="submit">搜索</button>
+		</form>
+		<form th:action="@{/}" method="get">
+			<button type="submit">重置</button>
+		</form>
+	</div>
 
 	<div>
 		<ul>

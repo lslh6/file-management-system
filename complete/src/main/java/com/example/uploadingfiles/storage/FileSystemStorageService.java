@@ -12,11 +12,9 @@ import java.util.stream.Stream;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
-import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.util.FileSystemUtils;
 import org.springframework.util.StringUtils;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.multipart.MultipartFile;
 
 @Service
@@ -149,6 +147,24 @@ public class FileSystemStorageService implements StorageService {
         // 其他 IO 错误走这里
         throw new StorageException("Failed to delete file.", e);
       }
+  }
+
+  @Override
+  public List<String> select(String filename) {
+    List<String> result = new ArrayList<>();
+    if (filename != null) {
+      filename = filename.toLowerCase(Locale.ROOT);
+      String keyword = filename.trim().toLowerCase(Locale.ROOT);
+      try (Stream<Path> paths = loadAll()) {
+        paths.forEach(path -> {
+          String originalName = path.getFileName().toString();
+          if (originalName.toLowerCase(Locale.ROOT).contains(keyword)) {
+            result.add(originalName);
+          }
+        });
+      }
+    }
+    return result;
   }
 
   @Override
