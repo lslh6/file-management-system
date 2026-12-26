@@ -1,5 +1,6 @@
 package com.example.uploadingfiles;
 
+import java.util.List;
 import java.util.stream.Collectors;
 
 import com.example.uploadingfiles.storage.*;
@@ -64,6 +65,16 @@ public class FileUploadController {
     storageService.delete(filename);
     redirectAttributes.addFlashAttribute("message", "文件删除成功");
     return "redirect:/";
+  }
+
+  @GetMapping("/select")
+  public String selectFile(@RequestParam("filename")String filename,Model model){
+    List<String> names = storageService.select(filename);
+    model.addAttribute("files", names.stream().map(
+                    name -> MvcUriComponentsBuilder.fromMethodName(FileUploadController.class,
+                            "serveFile", name).build().toUri().toString())
+            .collect(Collectors.toList()));
+    return "uploadForm";
   }
 
   @ExceptionHandler(StorageFileNotFoundException.class)
