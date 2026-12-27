@@ -14,13 +14,60 @@
 		</form>
 	</div>
 
-	<div>
+	<div th:with="keyword=${param.filename != null ? param.filename[0] : ''}">
+		<form role="search" method="get" th:action="@{/select}">
+			<label for="filename">文件名</label>
+			<input id="filename" type="search" name="filename" th:value="${keyword}" placeholder="输入文件名关键词" />
+			<button type="submit">搜索</button>
+			<a th:href="@{/}">重置</a>
+		</form>
+
+		<p role="status" th:if="${!#strings.isEmpty(keyword) and files != null and #lists.isEmpty(files) and message == null}">
+			没有找到匹配的文件。
+		</p>
+		<p id="delete-error" role="alert" hidden></p>
 		<ul>
 			<li th:each="file : ${files}">
-				<a th:href="${file}" th:text="${file}" />
+				<a th:href="${#strings.contains(file, '/')} ? ${file} : @{/files/{filename}(filename=${file})}"
+				   th:text="${file}"></a>
+				<button type="button" onclick="deleteFile(this)">删除</button>
 			</li>
 		</ul>
 	</div>
 
+	<script>
+		async function deleteFile(button) {
+			const row = button.closest('li');
+			const link = row.querySelector('a');
+			const filename = decodeURIComponent(new URL(link.href).pathname.split('/').pop());
+			if (!confirm('确定删除“' + filename + '”吗？')) return;
+
+			const error = document.getElementById('delete-error');
+			error.hidden = true;
+			button.disabled = true;
+			try {
+				const params = new URLSearchParams({ filename });
+				// 手动回到首页，让页面显示服务端的一次性提示。
+				const response = await fetch('/delete?' + params, { method: 'DELETE', redirect: 'manual' });
+				if (response.type === 'opaqueredirect' || response.ok) {
+					window.location.replace('/');
+					return;
+				}
+
+				// 另一个页面可能已删除文件，仅在下载链接失效时移除这一行。
+				const check = await fetch(link.href, { method: 'HEAD', cache: 'no-store' });
+				if (check.status === 404) {
+					row.remove();
+					error.textContent = '文件不存在或已被删除。';
+				} else {
+					error.textContent = '删除失败，请刷新后重试。';
+				}
+			} catch {
+				error.textContent = '网络异常，请刷新列表确认文件状态。';
+			}
+			error.hidden = false;
+			button.disabled = false;
+		}
+	</script>
 </body>
 </html>

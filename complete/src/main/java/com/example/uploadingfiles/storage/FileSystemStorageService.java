@@ -3,10 +3,11 @@ package com.example.uploadingfiles.storage;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.MalformedURLException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
+import java.nio.file.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,6 +22,7 @@ import org.springframework.web.multipart.MultipartFile;
 public class FileSystemStorageService implements StorageService {
 
   private final Path rootLocation;
+
 
   @Autowired
   public FileSystemStorageService(StorageProperties properties) {
@@ -41,14 +43,52 @@ public class FileSystemStorageService implements StorageService {
       Path destinationFile = this.rootLocation.resolve(
           Paths.get(file.getOriginalFilename()))
           .normalize().toAbsolutePath();
+
+      //String filename=file.getName();
+      //String FileName=StringUtils.getFilenameExtension(filename);
+
+      //int index=filename.lastIndexOf(".");
+      //String fileName=filename.substring(index + 1);
+
+      //String lowercaseformatname=FileName.toLowerCase(Locale.ROOT);
+
+      //String lowercaseformatname=fileName.toLowerCase(Locale.ROOT);
+
+      //List<String> AvailableFormatName=List.of("png", "jpg","txt","pdf","jpeg");
+
+      //问题原因上面的传的都是file和之前一样应该用地址
+
+      //这个List用错了这个AvailableFormatName显示5
+
+      //if(!AvailableFormatName.contains(lowercaseformatname)){
+        //throw new StorageFileFormatIsNotRightException("不支持该文件类型，请重新选择文件");
+      //}
       if (!destinationFile.getParent().equals(this.rootLocation.toAbsolutePath())) {
         // This is a security check
         throw new StorageException(
-            "Cannot store file outside current directory.");
+                "Cannot store file outside current directory.");
       }
+
+      String FileName=StringUtils.getFilenameExtension(String.valueOf(destinationFile));
+
+      if(FileName==null){
+        throw new StorageFileFormatIsNotRightException("没有扩展名的文件禁止上传");
+      }
+
+      String LowerCaseFormatName=FileName.toLowerCase(Locale.ROOT);
+
+      List<String> AvailableFormatName=List.of("png", "jpg","txt","pdf","jpeg");
+
+      if(!AvailableFormatName.contains(LowerCaseFormatName)){
+        throw new StorageFileFormatIsNotRightException("不支持该文件类型，请重新选择文件");
+      }
+
+      if(Files.exists(destinationFile)){
+        throw new StorageFileAlreadyExistsException("文件已存在，请修改文件名后重新上传");
+      }
+
       try (InputStream inputStream = file.getInputStream()) {
-        Files.copy(inputStream, destinationFile,
-          StandardCopyOption.REPLACE_EXISTING);
+        Files.copy(inputStream, destinationFile);
       }
     }
     catch (IOException e) {
@@ -96,6 +136,52 @@ public class FileSystemStorageService implements StorageService {
   @Override
   public void deleteAll() {
     FileSystemUtils.deleteRecursively(rootLocation.toFile());
+  }
+
+  @Override
+  public void delete(String filename) {
+    Path path=Paths.get(filename);
+    Path destinationFile = this.rootLocation.resolve(
+                    path)
+            .normalize().toAbsolutePath();
+
+    if(!Files.exists(destinationFile)){
+      throw new StorageFileCanNotBeDeletedException("文件不存在或已被删除");
+    }
+
+    if(!Files.isRegularFile(destinationFile, LinkOption.NOFOLLOW_LINKS)){
+      throw new StorageFileIsNotOrdinaryException("不是普通文件无法删除");
+    }
+
+    if(!rootLocation.toAbsolutePath().normalize().equals(destinationFile.getParent())){
+      throw new StorageFileIsNotOrdinaryException("路径错误");
+    }
+      try {
+          Files.delete(destinationFile);
+      } catch (IOException e) {
+          throw new RuntimeException(e);
+      }
+
+  }
+  @Override
+  public List<String> select(String filename) {
+    String a=filename.toLowerCase(Locale.ROOT).trim();
+    List<String> names;
+    try (Stream<Path> paths = Files.walk(rootLocation, 1)) {
+      names = paths
+              .filter(path -> !path.equals(rootLocation))
+              .map(path -> path.getFileName().toString())
+              .collect(Collectors.toList());
+    } catch (IOException e) {
+      throw new RuntimeException(e);
+    }
+    List<String> result=new ArrayList<>();
+    for (String name : names) {
+      if (name.toLowerCase(Locale.ROOT).trim().contains(a)) {
+        result.add(name);
+      }
+    }
+    return result;
   }
 
   @Override
