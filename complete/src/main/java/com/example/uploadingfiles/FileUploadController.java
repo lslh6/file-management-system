@@ -1,18 +1,18 @@
 package com.example.uploadingfiles;
 
 import java.util.List;
-import java.util.stream.Collectors;
+import java.nio.charset.StandardCharsets;
 
 import com.example.uploadingfiles.storage.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.Resource;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
-import org.springframework.web.servlet.mvc.method.annotation.MvcUriComponentsBuilder;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 @Controller
@@ -28,10 +28,7 @@ public class FileUploadController {
   @GetMapping("/")
   public String listUploadedFiles(Model model) {
 
-    model.addAttribute("files", storageService.loadAll().map(
-        path -> MvcUriComponentsBuilder.fromMethodName(FileUploadController.class,
-            "serveFile", path.getFileName().toString()).build().toUri().toString())
-        .collect(Collectors.toList()));
+    model.addAttribute("files", storageService.showFileDisplayList(""));
 
     return "uploadForm";
   }
@@ -45,17 +42,22 @@ public class FileUploadController {
     if (file == null)
       return ResponseEntity.notFound().build();
 
-    return ResponseEntity.ok().header(HttpHeaders.CONTENT_DISPOSITION,
-        "attachment; filename=\"" + file.getFilename() + "\"").body(file);
+    ContentDisposition disposition = ContentDisposition.attachment()
+        .filename(file.getFilename(), StandardCharsets.UTF_8).build();
+    return ResponseEntity.ok().header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString()).body(file);
   }
 
   @PostMapping("/")
-  public String handleFileUpload(@RequestParam("file") MultipartFile file,
+  public String handleFileUpload(@RequestParam("file") List<MultipartFile> files,
       RedirectAttributes redirectAttributes) {
+    UploadResult uploadResults = storageService.store(files);
 
-    storageService.store(file);
     redirectAttributes.addFlashAttribute("message",
-        "You successfully uploaded " + file.getOriginalFilename() + "!");
+            "上传成功 " + uploadResults.getSuccessCount()
+                    + " 个，失败 " + uploadResults.getFailureCount() + " 个");
+
+    redirectAttributes.addFlashAttribute("errorMessages",
+            uploadResults.getErrorMessages());
 
     return "redirect:/";
   }
@@ -70,9 +72,8 @@ public class FileUploadController {
 
   @GetMapping("/select")
   public String select(@RequestParam String filename,Model model){
-    List<String> result = storageService.select(filename);
 
-    model.addAttribute("files",result);
+    model.addAttribute("files",storageService.showFileDisplayList(filename));
 
     return "uploadForm";
 

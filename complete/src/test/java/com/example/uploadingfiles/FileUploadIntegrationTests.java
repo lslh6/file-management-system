@@ -1,7 +1,7 @@
 package com.example.uploadingfiles;
 
 import java.net.http.HttpClient;
-import java.util.stream.Stream;
+import java.nio.charset.StandardCharsets;
 
 import org.junit.jupiter.api.Test;
 
@@ -20,11 +20,19 @@ import org.springframework.test.web.servlet.client.RestTestClient;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.then;
 
 import com.example.uploadingfiles.storage.StorageService;
+import com.example.uploadingfiles.storage.UploadResult;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+    "spring.datasource.url=jdbc:h2:mem:file_upload_web;MODE=MySQL",
+    "spring.datasource.username=sa",
+    "spring.datasource.password="
+})
 @AutoConfigureRestTestClient
 public class FileUploadIntegrationTests {
 
@@ -41,13 +49,14 @@ public class FileUploadIntegrationTests {
   public void shouldUploadFile() throws Exception {
     ClassPathResource resource = new ClassPathResource("testupload.txt", getClass());
 
-    // In case of redirect, GET "/" calls storageService.loadAll(); stub it to avoid errors
-    given(this.storageService.loadAll()).willReturn(Stream.empty());
+    UploadResult result = new UploadResult();
+    result.setSuccessCount(1);
+    given(this.storageService.store(anyList())).willReturn(result);
 
     MultiValueMap<String, Object> map = new LinkedMultiValueMap<>();
     map.add("file", resource);
 
-    // Build a RestTestClient that does NOT follow redirects so we can assert 302/Location
+    // 禁止自动跟随重定向，直接验证上传响应和跳转目标。
     ClientHttpRequestFactory requestFactory = ClientHttpRequestFactoryBuilder.jdk()
         .withHttpClientCustomizer(customizer -> customizer.followRedirects(HttpClient.Redirect.NEVER))
         .build();
@@ -59,7 +68,9 @@ public class FileUploadIntegrationTests {
     noRedirect.post().uri("/").contentType(MediaType.MULTIPART_FORM_DATA)
         .body(map).exchange()
         .expectStatus().isFound()
-        .expectHeader().valueMatches(HttpHeaders.LOCATION, "http://localhost:" + this.port + "/.*");
+        .expectHeader().valueMatches(HttpHeaders.LOCATION, "(?:http://localhost:" + this.port + ")?/");
+    then(this.storageService).should().store(argThat(files -> files.size() == 1
+        && "testupload.txt".equals(files.get(0).getOriginalFilename())));
   }
 
   @Test
@@ -68,7 +79,8 @@ public class FileUploadIntegrationTests {
     given(this.storageService.loadAsResource("testupload.txt")).willReturn(resource);
 
     this.client.get().uri("/files/{filename}", "testupload.txt").exchangeSuccessfully()
-        .expectHeader().contentDisposition(ContentDisposition.attachment().filename("testupload.txt").build())
+        .expectHeader().contentDisposition(ContentDisposition.attachment()
+            .filename("testupload.txt", StandardCharsets.UTF_8).build())
         .expectBody(String.class)
         .isEqualTo("Spring Framework");
   }

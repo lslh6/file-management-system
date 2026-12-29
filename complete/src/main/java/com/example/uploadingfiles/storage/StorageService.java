@@ -11,7 +11,7 @@ public interface StorageService {
 
   void init();
 
-  void store(MultipartFile file);
+  UploadResult store(List<MultipartFile> files);
 
   Stream<Path> loadAll();
 
@@ -21,7 +21,7 @@ public interface StorageService {
 
   void deleteAll();
 
-    void delete(String filename);
+  void delete(String filename);
 
-  List<String> select(String filename);
+  List<FileDisplay> showFileDisplayList(String keyword);
 }

@@ -1,19 +1,32 @@
 package com.example.uploadingfiles.storage;
 
+import com.example.uploadingfiles.storage.mapper.FileMapper;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.MalformedURLException;
-import java.nio.file.*;
-import java.util.ArrayList;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardOpenOption;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
-import java.util.stream.Collectors;
+import java.util.Set;
 import java.util.stream.Stream;
 
-import org.springframework.beans.factory.annotation.Autowired;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.FileSystemUtils;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
@@ -21,116 +34,136 @@ import org.springframework.web.multipart.MultipartFile;
 @Service
 public class FileSystemStorageService implements StorageService {
 
+  private static final Logger log = LoggerFactory.getLogger(FileSystemStorageService.class);
+  private static final Set<String> ALLOWED_EXTENSIONS = Set.of("png", "jpg", "txt", "pdf", "jpeg");
+  private static final DateTimeFormatter UPLOAD_TIME = DateTimeFormatter
+      .ofPattern("yyyy-MM-dd HH:mm:ss").withZone(ZoneId.systemDefault());
+
   private final Path rootLocation;
+  private final FileMapper fileMapper;
 
-
-  @Autowired
-  public FileSystemStorageService(StorageProperties properties) {
-        
-        if(properties.getLocation().trim().length() == 0){
-            throw new StorageException("File upload location can not be Empty."); 
-        }
-
-    this.rootLocation = Paths.get(properties.getLocation());
+  public FileSystemStorageService(StorageProperties properties, FileMapper fileMapper) {
+    if (!StringUtils.hasText(properties.getLocation())) {
+      throw new StorageException("上传目录不能为空");
+    }
+    this.rootLocation = Paths.get(properties.getLocation()).toAbsolutePath().normalize();
+    this.fileMapper = fileMapper;
   }
 
   @Override
-  public void store(MultipartFile file) {
+  public UploadResult store(List<MultipartFile> files) {
+    UploadResult result = new UploadResult();
+    int successCount = 0;
+    for (MultipartFile file : files) {
+      String filename = file.getOriginalFilename();
+      try {
+        storeOne(file, filename);
+        successCount++;
+      } catch (FileAlreadyExistsException | DuplicateKeyException e) {
+        result.getErrorMessages().add(filename + " — 文件已存在，请修改文件名后重新上传");
+      } catch (StorageException | StorageFileFormatIsNotRightException e) {
+        result.getErrorMessages().add(filename + " — " + e.getMessage());
+      } catch (DataAccessException | IOException e) {
+        log.error("保存文件或登记文件信息失败", e);
+        result.getErrorMessages().add(filename + " — 文件保存失败");
+      }
+    }
+    result.setSuccessCount(successCount);
+    result.setFailureCount(result.getErrorMessages().size());
+    return result;
+  }
+
+  private void storeOne(MultipartFile file, String filename) throws IOException {
+    if (file.isEmpty()) {
+      throw new StorageException("不能上传空文件");
+    }
+    Path destinationFile = load(filename);
+    String extension = StringUtils.getFilenameExtension(filename);
+    if (extension == null || !ALLOWED_EXTENSIONS.contains(extension.toLowerCase(Locale.ROOT))) {
+      throw new StorageFileFormatIsNotRightException("不支持该文件类型，请重新选择文件");
+    }
+
+    // 只有本次成功创建了文件，失败时才有权清理它。重名时保留原文件。
+    boolean created = false;
     try {
-      if (file.isEmpty()) {
-        throw new StorageException("Failed to store empty file.");
+      try (InputStream input = file.getInputStream();
+           OutputStream output = Files.newOutputStream(destinationFile, StandardOpenOption.CREATE_NEW)) {
+        created = true;
+        input.transferTo(output);
       }
-      Path destinationFile = this.rootLocation.resolve(
-          Paths.get(file.getOriginalFilename()))
-          .normalize().toAbsolutePath();
-
-      //String filename=file.getName();
-      //String FileName=StringUtils.getFilenameExtension(filename);
-
-      //int index=filename.lastIndexOf(".");
-      //String fileName=filename.substring(index + 1);
-
-      //String lowercaseformatname=FileName.toLowerCase(Locale.ROOT);
-
-      //String lowercaseformatname=fileName.toLowerCase(Locale.ROOT);
-
-      //List<String> AvailableFormatName=List.of("png", "jpg","txt","pdf","jpeg");
-
-      //问题原因上面的传的都是file和之前一样应该用地址
-
-      //这个List用错了这个AvailableFormatName显示5
-
-      //if(!AvailableFormatName.contains(lowercaseformatname)){
-        //throw new StorageFileFormatIsNotRightException("不支持该文件类型，请重新选择文件");
-      //}
-      if (!destinationFile.getParent().equals(this.rootLocation.toAbsolutePath())) {
-        // This is a security check
-        throw new StorageException(
-                "Cannot store file outside current directory.");
+      FileDisplay fileDisplay = new FileDisplay();
+      fileDisplay.setFileName(filename);
+      fileDisplay.setPath(destinationFile.toString());
+      fileDisplay.setFileSize(formatSize(Files.size(destinationFile)));
+      fileDisplay.setUploadTime(UPLOAD_TIME.format(Files.getLastModifiedTime(destinationFile).toInstant()));
+      if (fileMapper.store(fileDisplay) != 1) {
+        throw new StorageException("文件信息写入失败");
       }
-
-      String FileName=StringUtils.getFilenameExtension(String.valueOf(destinationFile));
-
-      if(FileName==null){
-        throw new StorageFileFormatIsNotRightException("没有扩展名的文件禁止上传");
+    } catch (IOException | RuntimeException e) {
+      if (created) {
+        try {
+          Files.deleteIfExists(destinationFile);
+        } catch (IOException cleanupError) {
+          log.error("写入失败后未能清理本次创建的文件", cleanupError);
+          e.addSuppressed(cleanupError);
+        }
       }
-
-      String LowerCaseFormatName=FileName.toLowerCase(Locale.ROOT);
-
-      List<String> AvailableFormatName=List.of("png", "jpg","txt","pdf","jpeg");
-
-      if(!AvailableFormatName.contains(LowerCaseFormatName)){
-        throw new StorageFileFormatIsNotRightException("不支持该文件类型，请重新选择文件");
-      }
-
-      if(Files.exists(destinationFile)){
-        throw new StorageFileAlreadyExistsException("文件已存在，请修改文件名后重新上传");
-      }
-
-      try (InputStream inputStream = file.getInputStream()) {
-        Files.copy(inputStream, destinationFile);
-      }
+      throw e;
     }
-    catch (IOException e) {
-      throw new StorageException("Failed to store file.", e);
+  }
+
+  private static String formatSize(long bytes) {
+    if (bytes < 1024) {
+      return bytes + " B";
     }
+    String[] units = {"B", "KB", "MB", "GB", "TB"};
+    double size = bytes;
+    int i = 0;
+    while (size >= 1024 && i < units.length - 1) {
+      size /= 1024;
+      i++;
+    }
+    return String.format(Locale.ROOT, "%.2f %s", size, units[i]);
+  }
+
+  @Override
+  public List<FileDisplay> showFileDisplayList(String keyword) {
+    return fileMapper.select(keyword == null ? "" : keyword.trim());
   }
 
   @Override
   public Stream<Path> loadAll() {
     try {
-      return Files.walk(this.rootLocation, 1)
-        .filter(path -> !path.equals(this.rootLocation))
-        .map(this.rootLocation::relativize);
+      return Files.list(rootLocation).map(Path::getFileName);
+    } catch (IOException e) {
+      throw new StorageException("无法读取上传目录", e);
     }
-    catch (IOException e) {
-      throw new StorageException("Failed to read stored files", e);
-    }
-
   }
 
   @Override
   public Path load(String filename) {
-    return rootLocation.resolve(filename);
+    if (!StringUtils.hasText(filename) || filename.contains("/") || filename.contains("\\")
+        || filename.contains(":") || filename.equals(".") || filename.equals("..")) {
+      throw new StorageException("文件名或路径无效");
+    }
+    try {
+      return rootLocation.resolve(filename);
+    } catch (InvalidPathException e) {
+      throw new StorageException("文件名或路径无效", e);
+    }
   }
 
   @Override
   public Resource loadAsResource(String filename) {
     try {
       Path file = load(filename);
-      Resource resource = new UrlResource(file.toUri());
-      if (resource.exists() || resource.isReadable()) {
-        return resource;
+      if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) && Files.isReadable(file)) {
+        return new UrlResource(file.toUri());
       }
-      else {
-        throw new StorageFileNotFoundException(
-            "Could not read file: " + filename);
-
-      }
+    } catch (MalformedURLException | StorageException e) {
+      throw new StorageFileNotFoundException("无法读取文件", e);
     }
-    catch (MalformedURLException e) {
-      throw new StorageFileNotFoundException("Could not read file: " + filename, e);
-    }
+    throw new StorageFileNotFoundException("文件不存在或不可读");
   }
 
   @Override
@@ -139,58 +172,38 @@ public class FileSystemStorageService implements StorageService {
   }
 
   @Override
+  @Transactional
   public void delete(String filename) {
-    Path path=Paths.get(filename);
-    Path destinationFile = this.rootLocation.resolve(
-                    path)
-            .normalize().toAbsolutePath();
-
-    if(!Files.exists(destinationFile)){
+    Path destinationFile;
+    try {
+      destinationFile = load(filename);
+    } catch (StorageException e) {
+      throw new StorageFileIsNotOrdinaryException("文件路径无效");
+    }
+    if (!Files.exists(destinationFile, LinkOption.NOFOLLOW_LINKS)) {
       throw new StorageFileCanNotBeDeletedException("文件不存在或已被删除");
     }
-
-    if(!Files.isRegularFile(destinationFile, LinkOption.NOFOLLOW_LINKS)){
-      throw new StorageFileIsNotOrdinaryException("不是普通文件无法删除");
+    if (!Files.isRegularFile(destinationFile, LinkOption.NOFOLLOW_LINKS)) {
+      throw new StorageFileIsNotOrdinaryException("只能删除普通文件");
     }
-
-    if(!rootLocation.toAbsolutePath().normalize().equals(destinationFile.getParent())){
-      throw new StorageFileIsNotOrdinaryException("路径错误");
+    // 先确认记录存在。磁盘删除抛出异常时，事务会回滚数据库删除。
+    if (fileMapper.delete(filename) != 1) {
+      throw new StorageFileCanNotBeDeletedException("未找到对应的文件记录");
     }
-      try {
-          Files.delete(destinationFile);
-      } catch (IOException e) {
-          throw new RuntimeException(e);
-      }
-
-  }
-  @Override
-  public List<String> select(String filename) {
-    String a=filename.toLowerCase(Locale.ROOT).trim();
-    List<String> names;
-    try (Stream<Path> paths = Files.walk(rootLocation, 1)) {
-      names = paths
-              .filter(path -> !path.equals(rootLocation))
-              .map(path -> path.getFileName().toString())
-              .collect(Collectors.toList());
+    try {
+      Files.delete(destinationFile);
     } catch (IOException e) {
-      throw new RuntimeException(e);
+      log.error("从磁盘删除文件失败", e);
+      throw new StorageFileCanNotBeDeletedException("文件删除失败");
     }
-    List<String> result=new ArrayList<>();
-    for (String name : names) {
-      if (name.toLowerCase(Locale.ROOT).trim().contains(a)) {
-        result.add(name);
-      }
-    }
-    return result;
   }
 
   @Override
   public void init() {
     try {
       Files.createDirectories(rootLocation);
-    }
-    catch (IOException e) {
-      throw new StorageException("Could not initialize storage", e);
+    } catch (IOException e) {
+      throw new StorageException("无法创建上传目录", e);
     }
   }
 }

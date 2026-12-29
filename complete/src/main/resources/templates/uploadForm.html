@@ -4,11 +4,15 @@
 	<div th:if="${message}">
 		<h2 th:text="${message}"/>
 	</div>
-
+	<ul th:if="${!#lists.isEmpty(errorMessages)}">
+		<li th:each="error : ${errorMessages}"
+			th:text="${error}">
+		</li>
+	</ul>
 	<div>
 		<form method="POST" enctype="multipart/form-data" action="/">
 			<table>
-				<tr><td>File to upload:</td><td><input type="file" name="file" /></td></tr>
+				<tr><td>File to upload:</td><td><input type="file" name="file" multiple /></td></tr>
 				<tr><td></td><td><input type="submit" value="Upload" /></td></tr>
 			</table>
 		</form>
@@ -27,9 +31,18 @@
 		</p>
 		<p id="delete-error" role="alert" hidden></p>
 		<ul>
-			<li th:each="file : ${files}">
-				<a th:href="${#strings.contains(file, '/')} ? ${file} : @{/files/{filename}(filename=${file})}"
-				   th:text="${file}"></a>
+			<li th:each="file : ${files}"
+				th:with="nameOnly=${file instanceof T(java.lang.String)},
+                 name=${nameOnly ? file : file.fileName}">
+
+				<a th:href="@{/files/{filename}(filename=${name})}"
+				   th:text="${name}"></a>
+
+				<th:block th:unless="${nameOnly}">
+					<span th:text="${file.fileSize}"></span>
+					<span th:text="${file.uploadTime}"></span>
+				</th:block>
+
 				<button type="button" onclick="deleteFile(this)">删除</button>
 			</li>
 		</ul>
