@@ -30,3 +30,6 @@ dependency-reduced-pom.xml
 README.html
  
 upload-dir
+
+# 本机数据库密码（不提交到仓库）
+complete/src/main/resources/application-local.properties
