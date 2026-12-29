@@ -19,30 +19,34 @@ import org.springframework.util.FileSystemUtils;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.example.uploadingfiles.mapper.FileInfoMapper;
+
 @Service
 public class FileSystemStorageService implements StorageService {
 
   private static final DateTimeFormatter UPLOAD_TIME_FORMATTER =
       DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
+  private final FileInfoMapper fileInfoMapper;
+
   private static final String[] SIZE_UNITS = {"B", "KB", "MB", "GB", "TB", "PB", "EB"};
 
   private final Path rootLocation;
 
   @Autowired
-  public FileSystemStorageService(StorageProperties properties) {
-        
-        if(properties.getLocation().trim().length() == 0){
-            throw new StorageException("File upload location can not be Empty."); 
-        }
+  public FileSystemStorageService(StorageProperties properties, FileInfoMapper fileInfoMapper) {
+
+    if(properties.getLocation().trim().length() == 0){
+      throw new StorageException("File upload location can not be Empty.");
+    }
 
     this.rootLocation = Paths.get(properties.getLocation());
+    this.fileInfoMapper = fileInfoMapper;
   }
 
   @Override
   public void store(MultipartFile file) {
     try {
-
 
       if (file.isEmpty()) {
         throw new StorageException("Failed to store empty file.");
@@ -75,10 +79,19 @@ public class FileSystemStorageService implements StorageService {
         try (InputStream inputStream = file.getInputStream()) {
           Files.copy(inputStream, destinationFile);
         }
-
+        try {
+          fileInfoMapper.insert(getFileInfo(destinationFile));
+        } catch (RuntimeException e) {
+          // 数据库写入失败时上传不算成功：删除刚写出的文件，避免留下没有记录的磁盘文件
+          try {
+            Files.deleteIfExists(destinationFile);
+          } catch (IOException cleanupException) {
+            e.addSuppressed(cleanupException);
+          }
+          throw new StorageException("Failed to save file information.", e);
+        }
       } else {
         throw new StorageFileProhibitUploadException("File prohibit uploading.");
-
       }
 
     }
@@ -146,7 +159,12 @@ public class FileSystemStorageService implements StorageService {
           // 抛出异常，拒绝删除
           throw new StorageFileCanNotDeleteRegularException("文件删除失败");
         }
-          Files.delete(destinationFile);   // path 必须是 Path 类型
+        Files.delete(destinationFile);   // path 必须是 Path 类型
+        try {
+          fileInfoMapper.deleteByFilename(filename);
+        } catch (RuntimeException e) {
+          throw new StorageException("Failed to delete file information.", e);
+        }
       } catch (NoSuchFileException e) {
         throw new StorageFileDeletionFailedException("文件删除失败");
       }
@@ -158,34 +176,14 @@ public class FileSystemStorageService implements StorageService {
 
   @Override
   public List<String> select(String filename) {
-    List<String> result = new ArrayList<>();
-    if (filename != null) {
-      filename = filename.toLowerCase(Locale.ROOT);
-      String keyword = filename.trim().toLowerCase(Locale.ROOT);
-      try (Stream<Path> paths = loadAll()) {
-        paths.forEach(path -> {
-          String originalName = path.getFileName().toString();
-          if (originalName.toLowerCase(Locale.ROOT).contains(keyword)) {
-            result.add(originalName);
-          }
-        });
-      }
-    }
-    return result;
+    return listFileInfos(filename).stream()
+        .map(FileInfo::getFilename)
+        .toList();
   }
 
   @Override
   public List<FileInfo> listFileInfos(String keyword) {
-    List<FileInfo> fileInfos = new ArrayList<>();
-    List<String> names = select(keyword);
-    for (String name : names) {
-      Path path = load(name);
-      if (!Files.isRegularFile(path)) {
-        continue;
-      }
-      fileInfos.add(getFileInfo(path));
-    }
-    return fileInfos;
+    return fileInfoMapper.selectByKeyword(keyword);
   }
 
   @Override
