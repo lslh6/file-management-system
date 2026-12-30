@@ -11,9 +11,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.stream.Stream;
 
+import com.example.uploadingfiles.storage.mapper.FileMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.util.FileSystemUtils;
 import org.springframework.util.StringUtils;
@@ -28,15 +31,17 @@ public class FileSystemStorageService implements StorageService {
   private static final String[] SIZE_UNITS = {"B", "KB", "MB", "GB", "TB", "PB", "EB"};
 
   private final Path rootLocation;
+  private final FileMapper fileMapper;
 
   @Autowired
-  public FileSystemStorageService(StorageProperties properties) {
-        
-        if(properties.getLocation().trim().length() == 0){
-            throw new StorageException("File upload location can not be Empty."); 
-        }
+  public FileSystemStorageService(StorageProperties properties, FileMapper fileMapper) {
+
+    if (properties.getLocation().trim().length() == 0) {
+      throw new StorageException("File upload location can not be Empty.");
+    }
 
     this.rootLocation = Paths.get(properties.getLocation());
+    this.fileMapper = fileMapper;
   }
 
   @Override
@@ -80,11 +85,27 @@ public class FileSystemStorageService implements StorageService {
         throw new StorageFileProhibitUploadException("File prohibit uploading.");
 
       }
+      try {
+        fileMapper.store(getFileInfo(destinationFile));
+      } catch (DataIntegrityViolationException | StorageException e) {
+        try {
+          // 删除本次刚保存的文件
+          Files.deleteIfExists(destinationFile);
+        } catch (IOException cleanupError) {
+          e.addSuppressed(cleanupError);
+          throw new StorageException("入库失败，磁盘文件清理失败", e);
+        }
+
+        throw new StorageException("文件信息保存失败", e);
+      } catch (DataAccessException e) {
+        throw new StorageException("数据库异常，需核对入库结果", e);
+      }
 
     }
     catch (IOException e) {
       throw new StorageException("Failed to store file.", e);
     }
+
   }
 
   @Override
@@ -130,7 +151,7 @@ public class FileSystemStorageService implements StorageService {
   }
 
   @Override
-  public void delete(String filename) {
+  public void delete(String filename,Long id) {
       try {
         Path destinationFile = this.rootLocation.resolve(
                         filename)
@@ -146,7 +167,16 @@ public class FileSystemStorageService implements StorageService {
           // 抛出异常，拒绝删除
           throw new StorageFileCanNotDeleteRegularException("文件删除失败");
         }
+
+        String filename2 = fileMapper.findFilenameById(id);
+
+        if(filename.equals(filename2)) {
+
           Files.delete(destinationFile);   // path 必须是 Path 类型
+
+          fileMapper.delete(id, filename);
+
+        }
       } catch (NoSuchFileException e) {
         throw new StorageFileDeletionFailedException("文件删除失败");
       }
@@ -154,6 +184,8 @@ public class FileSystemStorageService implements StorageService {
         // 其他 IO 错误走这里
         throw new StorageException("Failed to delete file.", e);
       }
+
+
   }
 
   @Override
@@ -169,23 +201,21 @@ public class FileSystemStorageService implements StorageService {
             result.add(originalName);
           }
         });
+
+
       }
+
+
+
     }
     return result;
   }
 
   @Override
   public List<FileInfo> listFileInfos(String keyword) {
-    List<FileInfo> fileInfos = new ArrayList<>();
-    List<String> names = select(keyword);
-    for (String name : names) {
-      Path path = load(name);
-      if (!Files.isRegularFile(path)) {
-        continue;
-      }
-      fileInfos.add(getFileInfo(path));
-    }
-    return fileInfos;
+
+    return fileMapper.select(keyword);
+
   }
 
   @Override
@@ -204,10 +234,19 @@ public class FileSystemStorageService implements StorageService {
       String uploadTime = Files.getLastModifiedTime(path).toInstant()
           .atZone(ZoneId.systemDefault())
           .format(UPLOAD_TIME_FORMATTER);
-      return new FileInfo(path.getFileName().toString(), formatSize(size), uploadTime);
+      return new FileInfo(
+              path.getFileName().toString(),
+              formatSize(size),
+              uploadTime,
+              path.toString(),
+              null
+      );
     } catch (IOException e) {
       throw new StorageException("Failed to read file information: " + path.getFileName(), e);
     }
+
+
+
   }
 
   static String formatSize(long size) {

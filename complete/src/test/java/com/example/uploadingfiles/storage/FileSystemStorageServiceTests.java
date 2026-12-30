@@ -23,6 +23,7 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Random;
 
+import com.example.uploadingfiles.storage.mapper.FileMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -34,6 +35,7 @@ import org.springframework.mock.web.MockMultipartFile;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 public class FileSystemStorageServiceTests {
 
@@ -41,10 +43,12 @@ public class FileSystemStorageServiceTests {
 
   private FileSystemStorageService service;
 
+  private final FileMapper fileMapper = mock(FileMapper.class);
+
   @BeforeEach
   public void init() {
     properties.setLocation("target/files/" + Math.abs(new Random().nextLong()));
-    service = new FileSystemStorageService(properties);
+    service = new FileSystemStorageService(properties, fileMapper);
     service.init();
   }
 
@@ -53,7 +57,7 @@ public class FileSystemStorageServiceTests {
         service = null;
         properties.setLocation("");
         assertThrows(StorageException.class, () -> {
-            service = new FileSystemStorageService(properties);
+            service =  new FileSystemStorageService(properties, fileMapper);
     });
     }
 
@@ -152,7 +156,7 @@ public class FileSystemStorageServiceTests {
             .atZone(ZoneId.systemDefault()).toInstant()));
     FileInfo beforeRestart = service.listFileInfos("").get(0);
 
-    FileSystemStorageService restartedService = new FileSystemStorageService(properties);
+    FileSystemStorageService restartedService =new FileSystemStorageService(properties, fileMapper);
     restartedService.init();
     List<FileInfo> afterRestart = restartedService.listFileInfos("");
 

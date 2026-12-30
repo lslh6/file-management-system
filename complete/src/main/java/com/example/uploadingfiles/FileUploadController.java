@@ -76,8 +76,8 @@ public class FileUploadController {
   }
 
   @DeleteMapping("/delete")
-  public String deleteFile(@RequestParam("filename")String filename,RedirectAttributes redirectAttributes){
-    storageService.delete(filename);
+  public String deleteFile(@RequestParam("filename")String filename,RedirectAttributes redirectAttributes,Long id){
+    storageService.delete(filename,id);
     redirectAttributes.addFlashAttribute("message", "文件删除成功");
     return "redirect:/";
   }

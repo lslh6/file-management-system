@@ -21,7 +21,7 @@ public interface StorageService {
 
   void deleteAll();
 
-  void delete(String filename);
+  void delete(String filename,Long id);
 
   List<String> select(String filename);
 

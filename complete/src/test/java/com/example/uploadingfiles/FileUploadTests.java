@@ -36,8 +36,8 @@ public class FileUploadTests {
   @Test
   public void shouldListAllFiles() throws Exception {
     List<FileInfo> files = List.of(
-        new FileInfo("first.txt", "1.00 KB", "2026-12-28 13:00:01"),
-        new FileInfo("second.txt", "2.50 MB", "2026-12-28 13:00:02"));
+        new FileInfo("first.txt", "1.00 KB", "2026-12-28 13:00:01",null,null),
+        new FileInfo("second.txt", "2.50 MB", "2026-12-28 13:00:02",null,null));
     given(this.storageService.listFileInfos("")).willReturn(files);
 
     this.mvc.perform(get("/")).andExpect(status().isOk())
@@ -47,7 +47,7 @@ public class FileUploadTests {
   @Test
   public void shouldSearchFilesWithKeyword() throws Exception {
     List<FileInfo> files = List.of(
-        new FileInfo("report.pdf", "12.00 KB", "2026-12-28 13:00:03"));
+        new FileInfo("report.pdf", "12.00 KB", "2026-12-28 13:00:03",null,null));
     given(this.storageService.listFileInfos("report")).willReturn(files);
 
     this.mvc.perform(get("/select").param("filename", "report"))

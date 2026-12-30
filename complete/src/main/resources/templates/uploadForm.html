@@ -40,7 +40,10 @@
 					<td><a th:href="@{/files/{filename}(filename=${file.filename})}" th:text="${file.filename}"></a></td>
 					<td th:text="${file.fileSize}"></td>
 					<td th:text="${file.uploadTime}"></td>
-					<td><button type="button" onclick="deleteFile(this)">删除</button></td>
+					<td>
+						<button type="button" th:attr="data-id=${file.id}"
+								th:disabled="${file.id == null}" onclick="deleteFile(this)">删除</button>
+					</td>
 				</tr>
 				<tr th:if="${#lists.isEmpty(files)}">
 					<td colspan="4">暂无文件</td>
@@ -60,10 +63,12 @@
 		function deleteFile(button) {
 			const row = button.closest('tr');
 			const link = row.querySelector('a');
-			const filename = decodeURIComponent(new URL(link.href).pathname.split('/').pop());
+			const filename = link.textContent;
+			const id = button.dataset.id;
+			if (!id) return;
 			if (!confirm('确定删除“' + filename + '”吗？')) return;
 
-			const params = new URLSearchParams({ filename });
+			const params = new URLSearchParams({ filename, id });
 			sendRequest(button, '/delete?' + params, { method: 'DELETE' }, link);
 		}
 
